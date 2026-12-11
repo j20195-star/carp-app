@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1.0">
+        <title>毎日の記録</title>
+        <style>
+            button.on { background: #c00; color: #fff; }
+        </style>
+    </head>
+    <body>
+        <h1>毎日の記録</h1>
+        <p id="count">記録数</p>
+        <p id="date"></p>
+                <h2>1. 選手</h2>
+        <div id="player-buttons"></div>
+        <p id="selected">まだ選択されていません</p>
+
+        <h2>2. 時間</h2>
+        <button id="session-午前" onclick="selectSession('午前')">午前</button>
+        <button id="session-夕方" onclick="selectSession('夕方')">夕方</button>
+
+        <h2>3. 練習前か練習後か</h2>
+        <button id="timing-前" onclick="selectTiming('前')">練習前</button>
+        <button id="timing-後" onclick="selectTiming('後')">練習後</button>
+
+        <h2>4. 握力(kg)</h2>
+        <input type="number" id="grip" step="0.1">
+        <div id="rpe-area" style="display: none;">
+            <h2>5. 練習のきつさ</h2>
+            <div id="rpe-buttons"></div>
+            <p id="rpe-value">まだ入力されていません</p>
+        </div>
+
+        <button onclick="saveRecord()">記録する</button>
+        <p id="recorded"></p>
+        <p id="previous"></p>
+        <hr>
+        <h2>選手の登録</h2>
+        <input type="text" id="new-player" placeholder="選手の名前">
+        <button onclick="addPlayer()">登録する</button>
+        <p id="admin-message"></p>
+        <h2>選手の退出</h2>
+        <select id="remove-select"></select>
+        <button onclick="removePlayer()">一覧から外す</button>
+        <p id="remove-message"></p>
+        <h2>書き出し</h2>
+        <button onclick="exportCsv()">CSVで書き出す</button>
+
+        <script>
+            let selectedPlayer = null;
+            let selectedRpe = null;
+            let selectedSession = null;
+            let selectedTiming = null;
+            let records = JSON.parse(localStorage.getItem('records')) || [];
+            let players = JSON.parse(localStorage.getItem('players')) || ['選手１', '選手２', '選手３'];
+            updateCount();
+            renderPlayerButtons();
+            renderRemoveSelect();
+            function selectPlayer(name) {
+                selectedPlayer = name;
+                document.getElementById('selected').textContent = name + 'を選びました。';
+                const count =records.filter(r=>r.player === name).length;
+                document.getElementById('selected').textContent += ' これまでの記録数: ' + count+'件';
+            }
+
+            const rpeButtonsContainer = document.getElementById('rpe-buttons');
+            for (let i = 0; i <= 10; i++) {
+                const button = document.createElement('button');
+                button.textContent = i;
+                button.onclick = function() {
+                     selectRpe(i);
+                };
+                rpeButtonsContainer.appendChild(button);
+            }
+
+            function selectRpe(value) {
+                selectedRpe = value;
+                document.getElementById('rpe-value').textContent = 'きつさ： ' + value;
+            }
+            function selectSession(value) {
+                selectedSession = value;
+                highlight('session-', ['午前', '夕方'], value);
+            }
+            function selectTiming(value) {
+                selectedTiming = value;
+                highlight('timing-', ['前', '後'], value);
+                if (value === '後') {
+                    document.getElementById('rpe-area').style.display = 'block';
+                } else {
+                    document.getElementById('rpe-area').style.display = 'none';
+                    selectedRpe = null;
+                    document.getElementById('rpe-value').textContent = 'まだ入力されていません';
+                }
+            }
+            function highlight(prefix, values, chosen) {
+                for (const v of values) {
+                    document.getElementById(prefix + v).classList.toggle('on', v === chosen);
+                }
+            }
+
+            document.addEventListener('DOMContentLoaded', function() {
+                const today = new Date().toLocaleDateString();
+                document.getElementById('date').textContent = today + 'の記録';
+            });
+            function pad(n) {
+                return String(n).padStart(2, '0');
+            }
+            function localDate(d) {
+                return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+            }
+            function localTime(d) {
+                return pad(d.getHours()) + ':' + pad(d.getMinutes());
+            }
+            function saveRecord() {
+                const grip = document.getElementById('grip').value;
+                document.getElementById('previous').textContent = '';
+                if(selectedPlayer === null ) {
+                    document.getElementById('recorded').textContent = '選手が選択されていません。';
+                    return;
+                }
+                if(selectedSession === null ) {
+                    document.getElementById('recorded').textContent = '時間（午前／夕方）が選択されていません。';
+                    return;
+                }
+                if(selectedTiming === null ) {
+                    document.getElementById('recorded').textContent = '練習前か練習後かが選択されていません。';
+                    return;
+                }
+                if(selectedTiming === '後' && selectedRpe === null ) {
+                    document.getElementById('recorded').textContent = 'きつさが選択されていません。';
+                    return;
+                }
+                if(grip === '' ) {
+                    document.getElementById('recorded').textContent = '握力が入力されていません。';
+                    return;
+                }
+                const previous = records.filter(r => r.player === selectedPlayer && r.timing === selectedTiming).pop();
+                const now = new Date();
+                records.push({
+                    player: selectedPlayer,
+                    date: localDate(now),
+                    time: localTime(now),
+                    session: selectedSession,
+                    timing: selectedTiming,
+                    grip: Number(grip),
+                    rpe: selectedTiming === '後' ? selectedRpe : ''
+                });
+                localStorage.setItem('records', JSON.stringify(records));
+                updateCount();
+                const count = records.filter(r => r.player === selectedPlayer).length;
+                let text = `${selectedPlayer} の ${count} 件目を記録しました（${selectedSession}・練習${selectedTiming}、握力: ${grip}kg`;
+                if (selectedTiming === '後') {
+                    text += `、きつさ: ${selectedRpe}`;
+                }
+                document.getElementById('recorded').textContent = text + '）';
+                if (previous) {
+                    let prevText = `前回（${previous.date} ${previous.session}）：握力 ${previous.grip}kg`;
+                    if (previous.rpe !== '') {
+                        prevText += `、きつさ ${previous.rpe}`;
+                    }
+                    document.getElementById('previous').textContent = prevText;
+                }
+                resetForm();
+            }
+            function updateCount() {
+                document.getElementById('count').textContent = 'これまでの記録数: ' + records.length+'件';
+                
+            }
+            function resetForm(){
+                selectedPlayer = null;
+                selectedRpe = null;
+                selectedSession = null;
+                selectedTiming = null;
+                document.getElementById('grip').value = '';
+                document.getElementById('selected').textContent = 'まだ入力されていません';
+                document.getElementById('rpe-value').textContent = 'まだ入力されていません';
+            }
+            function renderPlayerButtons() {
+                const container = document.getElementById('player-buttons');
+                container.innerHTML = '';
+                for(const name of players) {
+                    const button = document.createElement('button');
+                    button.textContent = name;
+                    button.onclick = function() {
+                        selectPlayer(name);
+                    };
+                    container.appendChild(button);
+                };
+            }
+            function addPlayer() {
+                const name = document.getElementById('new-player').value.trim();
+
+
+                if (name === '') {
+                    document.getElementById('admin-message').textContent = '名前を入力してください。';
+                    return;
+                }
+                if (players.includes(name)) {
+                    document.getElementById('admin-message').textContent = name + ' はすでに登録されています。';
+                return;
+                }
+
+                players.push(name);
+                localStorage.setItem('players', JSON.stringify(players));
+                renderPlayerButtons();
+                renderRemoveSelect();
+                document.getElementById('new-player').value = '';
+                document.getElementById('admin-message').textContent = name + ' を登録しました';
+            }
+            function renderRemoveSelect() {
+                const select = document.getElementById('remove-select');
+                select.innerHTML = '';
+                for (const name of players) {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    option.textContent = name;
+                    select.appendChild(option);
+                }
+            }
+            function removePlayer() {
+                const name = document.getElementById('remove-select').value;
+                if (name === '') {
+                    document.getElementById('remove-message').textContent = '外す選手がいません。';
+                    return;
+                }
+                players = players.filter(p => p !== name);
+                localStorage.setItem('players', JSON.stringify(players));
+                renderPlayerButtons();
+                renderRemoveSelect();
+                if (selectedPlayer === name) {
+                    resetForm();
+                }
+                document.getElementById('remove-message').textContent = name + ' を一覧から外しました（記録は残っています）';
+            }
+            function exportCsv() {
+                const columns = ['player', 'date', 'time', 'session', 'timing', 'grip', 'rpe'];
+                const lines = [columns.join(',')];
+                for (const r of records) {
+                    lines.push(columns.map(c => csvCell(r[c])).join(','));
+                }
+                const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'records_' + localDate(new Date()) + '.csv';
+                a.click();
+                URL.revokeObjectURL(a.href);
+            }
+            function csvCell(value) {
+                const s = String(value ?? '');
+                if (/[",\r\n]/.test(s)) {
+                    return '"' + s.replace(/"/g, '""') + '"';
+                }
+                return s;
+            }
+        </script>
+    </body>
+</html>
